@@ -1,0 +1,12 @@
+
+langchain
+langgraph
+#google-genai
+#langchain-google-genai
+#openai
+#langchai-openai
+langchain-ollama
+sympy
+numpy
+gradio
+python-dotenv

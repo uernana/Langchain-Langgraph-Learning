@@ -1,0 +1,14 @@
+Classify the math problem into ONE category:
+
+- Algebra
+- Calculus
+- Linear Algebra
+- Probability
+- Differential Equations
+- Optimization
+- Word Problem
+
+Problem:
+{question}
+
+Return only the category.
