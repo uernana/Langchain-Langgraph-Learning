@@ -1,54 +1,102 @@
-from langchain_core.prompts import PromptTemplate
-from langchain_core.output_parsers import StrOutputParser
-from pathlib import Path
+import re
+from datetime import datetime
 
-def load_prompt():
-    return Path("prompts/verifier.txt").read_text()
+class LatexValidator:
+    """
+    Validates LaTeX expressions for common structural errors.
+    """
 
-def build_verifier(llm):
-    prompt = PromptTemplate(
-        input_variables=["question", "answer"],
-        template=load_prompt()
-    )
-    
-    # Use LCEL (LangChain Expression Language)
-    chain = prompt | llm | StrOutputParser()
-    
-    # Wrapper class to maintain backward compatibility with .run()
-    class ChainWrapper:
-        def __init__(self, chain):
-            self.chain = chain
+    INVALID_PATTERNS = [
+        r'\^frac',           # ^frac instead of \frac
+        r'(?<!\\)frac',      # missing backslash
+        r'(?<!\\)cdot',
+        r'\$\$[^$]*$',       # unclosed $$
+        r'\$[^$]*$',         # unclosed $
+    ]
 
-        def run(self, *args, **kwargs):
-            """
-            Supports:
-            - run(question, answer)
-            - run(question=..., answer=...)
-            - run({"question": ..., "answer": ...})
-            """
-            # Case 1: run({"question": ..., "answer": ...})
-            if len(args) == 1 and isinstance(args[0], dict):
-                return self.chain.invoke(args[0])
+    @classmethod
+    def validate(cls, text: str) -> list[str]:
+        errors = []
+        for pattern in cls.INVALID_PATTERNS:
+            if re.search(pattern, text):
+                errors.append(f"Invalid LaTeX pattern detected: {pattern}")
+        return errors
 
-            # Case 2: run(question, answer)
-            if len(args) == 2:
-                question, answer = args
-                return self.chain.invoke({
-                    "question": question,
-                    "answer": answer
-                })
+class MathSanitizer:
+    """
+    Fixes common LaTeX mistakes produced by LLMs.
+    """
 
-            # Case 3: run(question=..., answer=...)
-            if "question" in kwargs and "answer" in kwargs:
-                return self.chain.invoke(kwargs)
+    FIXES = {
+        r'\^frac': r'\\frac',
+        r'(?<!\\)frac': r'\\frac',
+        r'(?<!\\)cdot': r'\\cdot',
+    }
 
-            raise TypeError(
-                "run() expects (question, answer), "
-                "or keyword args, or a dict"
-            )
+    @classmethod
+    def sanitize(cls, text: str) -> str:
+        for bad, good in cls.FIXES.items():
+            text = re.sub(bad, good, text)
+        return text
 
-        def invoke(self, input_dict):
-            return self.chain.invoke(input_dict)
+class MathPostProcessor:
+    """
+    End-to-end math response normalizer.
+    """
 
-    # --- FIX: Return the wrapper instance ---
-    return ChainWrapper(chain)
+    @staticmethod
+    def wrap_equations(text: str) -> str:
+        lines = text.splitlines()
+        out = []
+
+        eq_pattern = re.compile(
+            r'^[\s\\]*(\\frac|x\s*=|[0-9a-zA-Z+\-*/=()^ ]+)$'
+        )
+
+        for line in lines:
+            stripped = line.strip()
+            if eq_pattern.match(stripped):
+                out.append(f"\n$$\n{stripped}\n$$\n")
+            else:
+                out.append(line)
+
+        return "\n".join(out)
+
+    @classmethod
+    def process(cls, solution: str) -> str:
+        # Decode escaped newlines
+        solution = solution.encode().decode("unicode_escape")
+
+        # Fix LaTeX
+        solution = MathSanitizer.sanitize(solution)
+
+        # Wrap equations
+        solution = cls.wrap_equations(solution)
+
+        # Validate
+        errors = LatexValidator.validate(solution)
+        if errors:
+            solution += "\n\n⚠️ **LaTeX Validation Warnings:**\n"
+            for e in errors:
+                solution += f"- {e}\n"
+
+        return solution.strip()
+
+    @staticmethod
+    def build_response(question, qtype, solution) -> str:
+        solution = MathPostProcessor.process(solution)
+
+        return f"""# Math Problem Solution
+
+## Problem
+{question}
+
+## Question Type
+**Classification:** {qtype}
+
+## Solution
+{solution}
+
+---
+*Generated on {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}*
+"""

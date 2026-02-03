@@ -11,7 +11,7 @@ def load_prompt():
     if prompt_path.exists():
         return prompt_path.read_text()
     # Fallback prompt if file doesn't exist
-    return """You are a mathematical problem solver. Solve the problem step by step using the available tools.
+    return """You are a mathematical problem solver (algebra, calculus, geometry). Solve the problem step by step using the available tools.
 
 Available tools:
 - SymPy Solver: For symbolic math and equation solving
@@ -20,7 +20,7 @@ Available tools:
 Analyze the problem carefully and choose the appropriate tool(s) to solve it."""
 
 def build_solver_agent(llm):
-    """Build a ReAct agent for solving math problems"""
+    """Build a ReAct agent for solving math problems)"""
     tools = [sympy_tool, python_tool]
     
     # Create the agent using LangGraph's prebuilt create_react_agent
